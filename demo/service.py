@@ -27,7 +27,7 @@ def verify(environment: str, authorization: str = Header("")):
         raise HTTPException(401)
     try:
         jwt.decode(token, key, algorithms=["HS256"], issuer="local-demo",
-                   audience=audiences[environment], options={"require": ["exp", "aud"]})
+                   audience=audiences[environment], options={"require": ["iss", "exp", "aud", "sub"]})
     except jwt.InvalidTokenError:
         raise HTTPException(401) from None
     return {"environment": environment}
