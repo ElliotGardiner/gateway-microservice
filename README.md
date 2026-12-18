@@ -26,11 +26,16 @@ With the mismatch fixture, the baseline passes. The last test fails twice in one
 
 The test owns the expected audiences. The service reads separate configuration. The isolated route bypasses the price cache. The demo uses Compose DNS instead of host ports, restores security headers shadowed by NGINX location settings and removes key logging. The validator now propagates failures.
 
+### Four demo PRs
+
+Compare [failed](https://github.com/ElliotGardiner/gateway-microservice/pull/1), [skipped](https://github.com/ElliotGardiner/gateway-microservice/pull/2), [stale](https://github.com/ElliotGardiner/gateway-microservice/pull/3) and [rerun after the fix](https://github.com/ElliotGardiner/gateway-microservice/pull/4).
+Open the validation job for each PR. A local OpenTelemetry recorder grouped real commands from one coding task into four demo sessions sharing the original request metadata. GitHub ran the gate independently. The stale case scored 100 and still failed freshness.
+
 ### What a reviewer can check
 
 For these auth PRs, the test asserts the HTTP contract. The Grader looks for successful execution of the exact canary command. The [PR gate](https://codetelemetry.com/docs/integrations/github-pr-gate) checks linked session evidence after the final observed edit and before push. For a live gate run, start from a committed change. Record clean status and the same HEAD on both sides of the three required commands. Push before teardown. Any observed edit can invalidate a pass. There is no auth-path filter here. The gate itself never executes PR code. The workspace also requires `make org-lint` and `make org-unit`.
 
-Group auth PRs by the AGENTS.md revision in effect at first review. Divide the count reaching that review without fresh successful audience evidence by all auth PRs reaching first review. Count each PR once. A push or automated check alone does not establish first human review.
+Group auth PRs by the AGENTS.md revision in effect at first review. Divide the count reaching that review without fresh successful audience evidence by all auth PRs reaching first review. Count each PR once. A push or automated check alone does not establish first human review. At setup, none of the four PRs had a human review, so the first-review rate was undefined for every revision. These deliberately selected examples cannot establish an instruction effect.
 
 ---
 
