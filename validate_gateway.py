@@ -12,6 +12,7 @@ This script tests and validates various API Gateway features including:
 7. Error Handling
 """
 
+import os
 import requests
 import time
 import json
@@ -20,7 +21,7 @@ from collections import Counter
 import statistics
 
 # Configuration
-BASE_URL = "http://localhost:8080"
+BASE_URL = os.environ.get('GATEWAY_URL', 'http://localhost:8080')
 VALID_API_KEY = "dev-key-12345"
 INVALID_API_KEY = "invalid-key"
 
@@ -384,7 +385,6 @@ def run_all_tests():
     """Run all validation tests"""
     print_header("NGINX API Gateway Feature Validation")
     print_info(f"Testing gateway at: {BASE_URL}")
-    print_info(f"Using API Key: {VALID_API_KEY}")
     
     tests = [
         ("Gateway Status", test_gateway_status),
@@ -424,6 +424,7 @@ def run_all_tests():
         print(f"\n{GREEN}🎉 All tests passed! Your NGINX API Gateway is working perfectly!{RESET}\n")
     else:
         print(f"\n{YELLOW}⚠️  Some tests failed. Check the output above for details.{RESET}\n")
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
