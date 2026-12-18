@@ -1,4 +1,29 @@
-````markdown
+# When the gateway passes but the audience is wrong
+
+This fork adds a **synthetic** example inspired by [Parthiban Rajasekaran’s article](https://devops.com/the-bottleneck-isnt-coding-anymore-its-verification/).
+[Upstream](https://github.com/ParthibanRajasekaran/gateway-microservice/tree/d0c718149847cdc213c58cb234774a84b3ae95e6) uses API keys. The JWT mismatch is invented for this exercise.
+
+With Docker Compose v2.20.2+ and Make, run from the repository root. Only the private Compose network is used. All four names refer to local routes on one FastAPI process.
+
+```sh
+make jwt-up                 # rebuild and rotate the in-memory filesystem key
+make jwt-baseline           # original gateway checks and price tests
+make test-jwt-audience-canary
+make jwt-down
+```
+
+On this **before** branch, the baseline passes. The last test fails twice in one run. NGINX forwards a valid canary token to FastAPI and gets 401. A staging token signed with the same ephemeral key and identical other claims gets 200. Change canary in `demo/audiences.json` to `price-canary`, run `make jwt-up` again, then run the baseline, canary test and `make test-jwt-audience-all` before teardown. Rebuild after any edit.
+
+The test owns the expected audiences. The service reads separate configuration. The isolated route bypasses the price cache. The demo uses Compose DNS instead of host ports, restores security headers shadowed by NGINX location settings and removes key logging. The validator now propagates failures.
+
+### What a reviewer can check
+
+For these auth PRs, the test asserts the HTTP contract. The Grader looks for successful execution of the exact canary command. The [PR gate](https://codetelemetry.com/docs/integrations/github-pr-gate) checks linked session evidence after the final observed edit and before push. Any observed edit can invalidate a pass. There is no auth-path filter here. The gate itself never executes PR code. The workspace also requires `make org-lint` and `make org-unit`.
+
+Group auth PRs by the AGENTS.md revision in effect at first review. Divide the count reaching that review without fresh successful audience evidence by all auth PRs reaching first review. Count each PR once. A push or automated check alone does not establish first human review.
+
+---
+
 # FastAPI Microservice with NGINX API Gateway
 
 A production-ready FastAPI microservice demonstrating API Gateway patterns with NGINX. This project includes:
