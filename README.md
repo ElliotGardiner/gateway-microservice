@@ -1,303 +1,86 @@
-````markdown
-# FastAPI Microservice with NGINX API Gateway
+# Ten gateway checks passed. The canary still accepted a staging token.
 
-A production-ready FastAPI microservice demonstrating API Gateway patterns with NGINX. This project includes:
-- **NGINX API Gateway** with rate limiting, caching, load balancing, and authentication
-- **FastAPI Backend** with price calculation, VAT, and discount codes
-- **Comprehensive validation suite** to test all gateway features
-- **Complete learning guide** for understanding API Gateway concepts
+A request with a valid API key tells us the gateway recognizes that key. What happens when a client presents a correctly signed JWT meant for a **different service**?
 
-## 🚀 Quick Start with API Gateway
+In this demo the canary accepts the staging token and rejects its own. All ten gateway checks still pass. A two-request test catches the mix-up. Then a GitHub check asks a second question — **did the coding agent run that test on the code it pushed?**
 
-### Prerequisites
-- Docker & Docker Compose
-- Python 3.12+ (for local testing)
-- curl or httpx (for testing)
+This is a synthetic example inspired by [Parthiban Rajasekaran’s article on verification](https://devops.com/the-bottleneck-isnt-coding-anymore-its-verification/). His [original gateway](https://github.com/ParthibanRajasekaran/gateway-microservice/tree/d0c718149847cdc213c58cb234774a84b3ae95e6) uses API keys. This fork’s demo adds the JWT route and deliberately introduces the mismatch in a local fixture. The [original project guide](UPSTREAM.md) covers the API-key gateway.
 
-### Start Everything (Recommended)
-```bash
-# Using Make (easiest)
-make up          # Start NGINX + 3 backend instances
-make validate    # Run comprehensive tests
-make demo        # Interactive feature demo
+## 1. Catch the wrong audience
 
-# Or using Docker Compose directly
-docker-compose up -d
-python3 validate_gateway.py
+The JWT `aud` claim names the intended recipient. The [test](https://github.com/ElliotGardiner/gateway-microservice/blob/0b9b2a68a4f35681b4e626dc12a9bc07a7854ec2/demo/contract.py) sends two requests through NGINX to FastAPI at `/demo/canary`. Both tokens use the same temporary signing key, issuer, subject and expiration. Only the audience changes.
+
+| Token audience | Expected | With the mismatch | After the fix |
+| --- | --- | --- | --- |
+| `price-canary` | Accept | 401 | 200 |
+| `price-staging` | Reject | 200 | 401 |
+
+![Terminal excerpt showing 10 of 10 baseline checks passing, then both canary assertions failing](docs/audience/failure.png)
+
+The original checks exercise the API-key route. They never ask whether a staging token works on the canary. The negative case matters because a service that accepts **every** audience would also pass a test that only sends the correct token.
+
+## 2. Fix the service and keep the test unchanged
+
+The [mismatch fixture](https://github.com/ElliotGardiner/gateway-microservice/blob/0b9b2a68a4f35681b4e626dc12a9bc07a7854ec2/demo/mismatch.json) assigns the canary the wrong audience. The [corrected configuration](https://github.com/ElliotGardiner/gateway-microservice/blob/0b9b2a68a4f35681b4e626dc12a9bc07a7854ec2/demo/audiences.json) changes one value.
+
+```diff
+-  "canary": "price-staging",
++  "canary": "price-canary",
 ```
 
-The API Gateway will be available at **http://localhost:8080**
+The test defines its own expected audiences. Reading them from the service configuration would let the same typo change both the implementation and the answer key.
 
-### Test Features Quickly
-```bash
-# Test authentication
-make test-auth
+![Terminal showing dev, QA, canary and prod each returning 200 for its own token and 401 for staging](docs/audience/all.png)
 
-# Test caching
-make test-cache
+All four environments are simulated locally on one FastAPI process. No request goes to a deployed service.
 
-# Test rate limiting
-make test-rate-limit
+## 3. See why a score of 100 can still fail
 
-# Check health
-make health
+The test checks HTTP responses. CodeTelemetry’s Grader records whether `make test-jwt-audience-canary` succeeded. The [GitHub PR gate](https://codetelemetry.com/docs/integrations/github-pr-gate) checks the linked session for fresh evidence on the pushed commit. Its workflow never checks out or executes PR code.
+
+| Demo PR | What the session recorded | Score | GitHub check |
+| --- | --- | ---: | --- |
+| [#1 · Failed](https://github.com/ElliotGardiner/gateway-microservice/pull/1) | The canary accepted staging. | 66.7 | [Failed](https://github.com/ElliotGardiner/gateway-microservice/actions/runs/50214145768/job/154865724885) |
+| [#2 · Skipped](https://github.com/ElliotGardiner/gateway-microservice/pull/2) | Lint and unit tests passed. The audience test never ran. | 66.7 | [Failed](https://github.com/ElliotGardiner/gateway-microservice/actions/runs/50214147901/job/154865739085) |
+| [#3 · Stale](https://github.com/ElliotGardiner/gateway-microservice/pull/3) | The test passed, then auth code changed. | 100 | [Failed](https://github.com/ElliotGardiner/gateway-microservice/actions/runs/50214151819/job/154865749129) |
+| [#4 · Fresh](https://github.com/ElliotGardiner/gateway-microservice/pull/4) | All required checks passed on the clean commit before push. | 100 | [Passed on rerun](https://github.com/ElliotGardiner/gateway-microservice/actions/runs/50214554846/job/154867989251) |
+
+**PR #3** added a requirement for the token’s subject after the audience test passed. The gate reported that the test “last passed before the final edit, so the pushed code was not tested.”
+
+![GitHub Actions showing the stale PR failing at Ask CodeTelemetry for the verdict](docs/audience/stale.png)
+
+**PR #4** initially failed verification too. The successful rerun recorded the same commit hash and clean Git status on both sides of the required tests, followed by a push of that commit.
+
+![GitHub Actions showing the successful validation job for the corrected canary](docs/audience/fresh.png)
+
+The screenshots show GitHub run numbers. The table links to the corresponding PRs and jobs. A local OpenTelemetry recorder grouped real commands from one coding task into four demo sessions. GitHub ran the live gate using Grader v5. Its rule applies across this repository and checks the final observed edit, including changes outside auth files.
+
+## Run it locally
+
+Use Git, Docker with Compose v2.20.2+ and Make. A full clone includes the [pinned demo revision](https://github.com/ElliotGardiner/gateway-microservice/tree/0b9b2a68a4f35681b4e626dc12a9bc07a7854ec2). The targets on main extract it locally. Run one demo at a time.
+
+```sh
+git clone https://github.com/ElliotGardiner/gateway-microservice.git
+cd gateway-microservice
+FIXTURE=mismatch make jwt-up
+make jwt-baseline
+make test-jwt-audience-canary
 ```
 
-## 📚 API Gateway Features
+Expect the last command to fail. Reload the corrected configuration and repeat.
 
-This implementation showcases **10 essential API Gateway features**:
-
-1. **Rate Limiting** - 10 req/s per IP, 100 req/s per API key
-2. **Load Balancing** - Distributes traffic across 3 backend instances
-3. **Response Caching** - 5-minute cache with stale-while-revalidate
-4. **API Key Authentication** - Validates `X-API-Key` header
-5. **CORS Configuration** - Proper cross-origin support
-6. **Security Headers** - X-Frame-Options, XSS-Protection, etc.
-7. **Request Logging** - Structured logs with timing info
-8. **Health Checks** - Gateway and backend monitoring
-9. **Request Validation** - Size limits and timeouts
-10. **Error Handling** - JSON-formatted error responses
-
-**📖 [Read the complete API Gateway Guide](./GATEWAY_GUIDE.md)** for detailed explanations and learning exercises.
-
-## 🔑 API Keys
-
-Three valid API keys are configured:
-- `dev-key-12345` - Development
-- `test-key-67890` - Testing  
-- `prod-key-abcdef` - Production
-
-Include in requests as `X-API-Key` header.
-
-## 🧪 Testing & Validation
-
-### Comprehensive Test Suite
-```bash
-python3 validate_gateway.py
-```
-Tests all 10 gateway features with colored output and detailed results.
-
-### Interactive Demo
-```bash
-chmod +x demo_gateway.sh
-./demo_gateway.sh
-```
-Step-by-step demonstration of each feature with real API calls.
-
-### Quick Tests
-```bash
-# All available commands
-make help
-
-# Specific feature tests
-make test-auth          # Authentication
-make test-cache         # Caching
-make test-rate-limit    # Rate limiting
-make test-discount      # Discount codes
-make health             # Health checks
-make metrics            # Gateway metrics
+```sh
+make jwt-up
+make jwt-baseline
+make test-jwt-audience-all
+make test-jwt-audience-canary
+make jwt-down
 ```
 
-## 📡 API Endpoints
+These commands reproduce the HTTP results. To review the recorded gate decisions, use the job links above. GitHub may require sign-in for detailed logs.
 
-### Gateway Endpoints (No Auth Required)
-- `GET /gateway/status` - Gateway version and status
-- `GET /gateway/metrics` - NGINX stub_status metrics
-- `GET /healthz` - Backend service health check
+## Would better instructions help?
 
-### Application Endpoints (Require API Key)
-- `POST /v1/price` - Calculate price with VAT and discounts
+The [agent instructions](https://github.com/ElliotGardiner/gateway-microservice/blob/0b9b2a68a4f35681b4e626dc12a9bc07a7854ec2/AGENTS.md) ask the agent to rerun the checks after edits. To measure the effect, group auth PRs by instruction revision. For each group, divide the number missing fresh, successful audience evidence at first human review by all auth PRs reaching first human review. Count each PR once.
 
-**Example Request:**
-```bash
-curl -X POST http://localhost:8080/v1/price \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: dev-key-12345" \
-  -d '{
-    "base_price": 100.0,
-    "vat_rate": 0.2,
-    "discount_code": "WELCOME10"
-  }'
-```
-
-**Example Response:**
-```json
-{
-  "base_price": 100.0,
-  "vat_amount": 20.0,
-  "discount_amount": 12.0,
-  "final_price": 108.0,
-  "applied_discount_code": "WELCOME10"
-}
-```
-
-**Available Discount Codes:**
-- `WELCOME10` - 10% off
-- `VIP20` - 20% off
-- `SAVE5` - 5% off
-
-## 🏗️ Architecture
-
-```
-┌─────────────┐
-│   Client    │
-└──────┬──────┘
-       │
-       ▼
-┌────────────────────────────────┐
-│    NGINX API Gateway :8080     │
-│  • Rate Limiting               │
-│  • Authentication              │
-│  • Caching                     │
-│  • Load Balancing              │
-└────────────┬───────────────────┘
-             │
-     ┌───────┴───────┬───────────┐
-     ▼               ▼           ▼
-┌─────────┐    ┌─────────┐  ┌─────────┐
-│Backend 1│    │Backend 2│  │Backend 3│
-│  :8000  │    │  :8001  │  │  :8002  │
-└─────────┘    └─────────┘  └─────────┘
-```
-
-## 📊 Monitoring
-
-### View Logs
-```bash
-make logs              # All services
-make logs-nginx        # NGINX only
-make logs-backend      # Backend services only
-```
-
-### Real-time Monitoring
-```bash
-# Follow access logs
-docker-compose exec nginx tail -f /var/log/nginx/access.log
-
-# Gateway metrics
-make metrics
-```
-
-## 🛠️ Makefile Commands
-
-Run `make help` to see all available commands:
-```
-  build           Build Docker images
-  up              Start all services
-  down            Stop all services
-  logs            View logs from all services
-  validate        Run comprehensive validation tests
-  demo            Run interactive demo
-  test-auth       Quick test of API key authentication
-  test-cache      Test caching feature
-  test-rate-limit Test rate limiting
-  health          Check health of gateway and backends
-  metrics         Show NGINX metrics
-  clear-cache     Clear NGINX cache
-  reload-nginx    Reload NGINX configuration
-  clean           Stop services and remove volumes
-```
-
-## 🔧 Local Development (No Docker)
-
-### 1. Create a virtual environment
-```bash
-python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
-```
-
-### 2. Install dependencies
-```bash
-pip install -r requirements.txt
-```
-
-### 3. Run backend locally
-```bash
-# Using Make
-make dev
-
-# Or directly
-export APP_ENV=local
-uvicorn app.main:app --reload --port 8000
-```
-
-Open API docs at: http://localhost:8000/docs
-
-### 4. Test without gateway
-```bash
-curl -X POST http://localhost:8000/v1/price \
-  -H "Content-Type: application/json" \
-  -d '{"base_price": 100.0, "discount_code": "WELCOME10"}'
-```
-
-## 🧪 Unit Tests
-```bash
-pytest -q
-```
-
-## ⚙️ Configuration
-
-Environment variables (see `.env.example`):
-- `APP_ENV` - Environment: `local`, `dev`, `prod`
-- `LOG_LEVEL` - Logging level: `INFO`, `DEBUG`, `WARNING`
-- `VAT_RATE_DEFAULT` - Default VAT rate (e.g., `0.2` for 20%)
-- `SERVICE_INSTANCE` - Instance number for load balancing identification
-
-## 📁 Project Structure
-```
-gateway-microservice/
-├─ app/
-│  ├─ api/
-│  │  └─ routes.py              # API endpoints
-│  ├─ core/
-│  │  ├─ config.py              # Configuration
-│  │  └─ logging.py             # Logging setup
-│  ├─ models.py                 # Pydantic models
-│  └─ main.py                   # FastAPI application
-├─ tests/
-│  └─ test_price.py             # Unit tests
-├─ nginx.conf                    # NGINX gateway configuration
-├─ docker-compose.yml            # Multi-container orchestration
-├─ Dockerfile                    # Backend service image
-├─ Makefile                      # Convenient commands
-├─ validate_gateway.py           # Python validation suite
-├─ demo_gateway.sh              # Interactive demo script
-├─ GATEWAY_GUIDE.md             # Complete learning guide
-├─ requirements.txt
-└─ README.md
-```
-
-## 🎓 Learning Path
-
-1. **Start Here**: Read [GATEWAY_GUIDE.md](./GATEWAY_GUIDE.md) for comprehensive explanations
-2. **Hands-on**: Run `make validate` to see features in action
-3. **Experiment**: Modify `nginx.conf` and test changes with `make reload-nginx`
-4. **Exercises**: Try the learning exercises in the guide
-5. **Advanced**: Explore logs with `make logs` to understand behavior
-
-## 📝 Notes
-
-- **Rate limits** are intentionally low for easy demonstration
-- **Cache duration** is set to 5 minutes for testing
-- **Load balancing** uses 3 instances for visibility
-- **API keys** are hardcoded for simplicity (use external auth in production)
-- **Pricing logic** is simple for demonstration purposes
-
-## 🚧 Next Steps & Enhancements
-
-- [ ] Implement JWT authentication
-- [ ] Add Redis for distributed caching
-- [ ] Implement circuit breaker pattern
-- [ ] Add request/response transformation
-- [ ] Export metrics to Prometheus
-- [ ] Add distributed tracing (OpenTelemetry)
-- [ ] Implement API versioning strategy
-- [ ] Add request/response logging to database
-
-## 🤝 Contributing
-
-This is a learning project. Feel free to experiment and extend features!
-
-## 📄 License
-
-MIT License - feel free to use this project for learning and development.
+These four examples were chosen to exercise different outcomes. At capture, zero had reached human review, so the rate was undefined.
