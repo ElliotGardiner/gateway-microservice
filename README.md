@@ -1,4 +1,44 @@
-````markdown
+# When the gateway passes but the audience is wrong
+
+This fork adds a **synthetic** example inspired by [Parthiban Rajasekaran’s article](https://devops.com/the-bottleneck-isnt-coding-anymore-its-verification/).
+[Upstream](https://github.com/ParthibanRajasekaran/gateway-microservice/tree/d0c718149847cdc213c58cb234774a84b3ae95e6) uses API keys. The JWT mismatch is invented for this exercise.
+
+With Docker Compose v2.20.2+ and Make, run from the repository root. Only the private Compose network is used. All four names refer to local routes on one FastAPI process.
+
+```sh
+FIXTURE=mismatch make jwt-up  # deliberately wrong canary
+make jwt-baseline           # original gateway checks and price tests
+make test-jwt-audience-canary # expected failure
+make jwt-up                   # reload fixed config and rotate ephemeral key
+make jwt-baseline
+make test-jwt-audience-all
+git rev-parse HEAD
+git status --porcelain --untracked-files=all --branch
+make org-lint
+make org-unit
+make test-jwt-audience-canary # expected success
+git rev-parse HEAD
+git status --porcelain --untracked-files=all --branch
+make jwt-down
+```
+
+With the mismatch fixture, the baseline passes. The last test fails twice in one run. NGINX forwards a valid canary token to FastAPI and gets 401. A staging token signed with the same ephemeral key and identical other claims gets 200. The default configuration corrects canary to `price-canary`. The same requests then return 200 and 401 respectively. Rebuild after any edit.
+
+The test owns the expected audiences. The service reads separate configuration. The isolated route bypasses the price cache. The demo uses Compose DNS instead of host ports, restores security headers shadowed by NGINX location settings and removes key logging. The validator now propagates failures.
+
+### Four demo PRs
+
+Compare [failed](https://github.com/ElliotGardiner/gateway-microservice/pull/1), [skipped](https://github.com/ElliotGardiner/gateway-microservice/pull/2), [stale](https://github.com/ElliotGardiner/gateway-microservice/pull/3) and [rerun after the fix](https://github.com/ElliotGardiner/gateway-microservice/pull/4).
+Open the validation job for each PR. A local OpenTelemetry recorder grouped real commands from one coding task into four demo sessions sharing the original request metadata. GitHub ran the gate independently. The stale case scored 100 and still failed freshness.
+
+### What a reviewer can check
+
+For these auth PRs, the test asserts the HTTP contract. The Grader looks for successful execution of the exact canary command. The [PR gate](https://codetelemetry.com/docs/integrations/github-pr-gate) checks linked session evidence after the final observed edit and before push. For a live gate run, start from a committed change. Record clean status and the same HEAD on both sides of the three required commands. Push before teardown. Any observed edit can invalidate a pass. There is no auth-path filter here. The gate itself never executes PR code. The workspace also requires `make org-lint` and `make org-unit`.
+
+Group auth PRs by the AGENTS.md revision in effect at first review. Divide the count reaching that review without fresh successful audience evidence by all auth PRs reaching first review. Count each PR once. A push or automated check alone does not establish first human review. At setup, none of the four PRs had a human review, so the first-review rate was undefined for every revision. These deliberately selected examples cannot establish an instruction effect.
+
+---
+
 # FastAPI Microservice with NGINX API Gateway
 
 A production-ready FastAPI microservice demonstrating API Gateway patterns with NGINX. This project includes:

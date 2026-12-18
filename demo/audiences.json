@@ -1,0 +1,6 @@
+{
+  "dev": "price-dev",
+  "qa": "price-qa",
+  "canary": "price-canary",
+  "prod": "price-prod"
+}
