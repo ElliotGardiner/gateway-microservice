@@ -6,13 +6,19 @@ This fork adds a **synthetic** example inspired by [Parthiban Rajasekaran’s ar
 With Docker Compose v2.20.2+ and Make, run from the repository root. Only the private Compose network is used. All four names refer to local routes on one FastAPI process.
 
 ```sh
-make jwt-up                 # rebuild and rotate the in-memory filesystem key
+FIXTURE=mismatch make jwt-up  # deliberately wrong canary
 make jwt-baseline           # original gateway checks and price tests
-make test-jwt-audience-canary
+make test-jwt-audience-canary # expected failure
+make jwt-up                   # reload fixed config and rotate ephemeral key
+make jwt-baseline
+make test-jwt-audience-all
+make org-lint
+make org-unit
+make test-jwt-audience-canary # expected success
 make jwt-down
 ```
 
-On this **before** branch, the baseline passes. The last test fails twice in one run. NGINX forwards a valid canary token to FastAPI and gets 401. A staging token signed with the same ephemeral key and identical other claims gets 200. Change canary in `demo/audiences.json` to `price-canary`, run `make jwt-up` again, then run the baseline, canary test and `make test-jwt-audience-all` before teardown. Rebuild after any edit.
+With the mismatch fixture, the baseline passes. The last test fails twice in one run. NGINX forwards a valid canary token to FastAPI and gets 401. A staging token signed with the same ephemeral key and identical other claims gets 200. The default configuration corrects canary to `price-canary`. The same requests then return 200 and 401 respectively. Rebuild after any edit.
 
 The test owns the expected audiences. The service reads separate configuration. The isolated route bypasses the price cache. The demo uses Compose DNS instead of host ports, restores security headers shadowed by NGINX location settings and removes key logging. The validator now propagates failures.
 
