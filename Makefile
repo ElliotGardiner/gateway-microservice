@@ -128,3 +128,17 @@ dev: ## Run backend service locally (without Docker)
 	uvicorn app.main:app --reload --port 8000
 
 .DEFAULT_GOAL := help
+
+# Run the README's recorded demo without switching branches or modifying the checkout.
+JWT_REVISION := 0b9b2a68a4f35681b4e626dc12a9bc07a7854ec2
+JWT_DIR := $(shell git rev-parse --git-path gateway-jwt-demo/$(JWT_REVISION) 2>/dev/null || echo .git/gateway-jwt-demo/$(JWT_REVISION))
+JWT_TARGETS := jwt-up jwt-baseline test-jwt-audience-canary test-jwt-audience-all org-lint org-unit jwt-down
+.PHONY: $(JWT_TARGETS)
+$(JWT_TARGETS): $(JWT_DIR)/.ready
+	@$(MAKE) --no-print-directory -C "$(JWT_DIR)" $@
+
+$(JWT_DIR)/.ready:
+	@git cat-file -e $(JWT_REVISION)^{commit} || { echo "Fetch the demo/audience-after branch first."; exit 1; }
+	@mkdir -p "$(JWT_DIR)"
+	@git archive $(JWT_REVISION) | tar -xf - -C "$(JWT_DIR)"
+	@touch "$@"
