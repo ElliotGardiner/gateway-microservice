@@ -13,12 +13,12 @@ make jwt-up                   # reload fixed config and rotate ephemeral key
 make jwt-baseline
 make test-jwt-audience-all
 git rev-parse HEAD
-git status --porcelain --untracked-files=all
+git status --porcelain --untracked-files=all --branch
 make org-lint
 make org-unit
 make test-jwt-audience-canary # expected success
 git rev-parse HEAD
-git status --porcelain --untracked-files=all
+git status --porcelain --untracked-files=all --branch
 make jwt-down
 ```
 
