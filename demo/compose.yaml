@@ -7,7 +7,9 @@ services:
     tmpfs:
       - /run/demo:uid=65534,mode=0700
     volumes:
-      - ./${FIXTURE:-audiences}.json:/service/audiences.json:ro
+      - ./:/inputs:ro
+    environment:
+      FIXTURE: ${FIXTURE:-audiences}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=2)"]
       interval: 2s

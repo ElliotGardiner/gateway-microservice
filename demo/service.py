@@ -1,5 +1,6 @@
 """Synthetic local service. Only loaded by the demo container."""
 import json
+import os
 import secrets
 from pathlib import Path
 
@@ -8,12 +9,17 @@ from fastapi import Header, HTTPException
 
 from app.main import app
 
-audiences = json.loads(Path("audiences.json").read_text())
+fixture = os.environ["FIXTURE"]
+if fixture not in {"audiences", "mismatch"}:
+    raise RuntimeError("Unknown demo fixture")
+config = Path(f"/inputs/{fixture}.json").read_bytes()
+audiences = json.loads(config)
 if set(audiences) != {"dev", "qa", "canary", "prod"} or any(
     not isinstance(value, str) or not value.strip() for value in audiences.values()
 ):
     raise RuntimeError("Incomplete audience configuration")
 
+Path("/run/demo/config").write_bytes(config)
 key = secrets.token_bytes(32)
 Path("/run/demo/key").write_bytes(key)
 

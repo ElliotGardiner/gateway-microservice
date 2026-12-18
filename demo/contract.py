@@ -1,5 +1,6 @@
 """Independent oracle. Never read the service's audience settings."""
 import argparse
+import os
 import time
 from pathlib import Path
 
@@ -28,8 +29,18 @@ def check(environment):
 
 
 if __name__ == "__main__":
+    # Detect an old container even if the mounted files changed after startup.
+    fixture = os.environ["FIXTURE"]
+    for source, running in [
+        (f"{fixture}.json", "/run/demo/config"),
+        ("service.py", "demo/service.py"),
+        ("contract.py", "demo/contract.py"),
+    ]:
+        if (Path("/inputs") / source).read_bytes() != Path(running).read_bytes():
+            raise SystemExit("Demo inputs changed. Run make jwt-up again.")
     parser = argparse.ArgumentParser()
     parser.add_argument("target", choices=["canary", "all"])
-    environments = list(EXPECTED) if parser.parse_args().target == "all" else ["canary"]
+    target = parser.parse_args().target
+    environments = ["dev", "qa", "canary", "prod"] if target == "all" else ["canary"]
     outcomes = [check(env) for env in environments]
     raise SystemExit(0 if all(outcomes) else 1)
