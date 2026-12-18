@@ -12,9 +12,13 @@ make test-jwt-audience-canary # expected failure
 make jwt-up                   # reload fixed config and rotate ephemeral key
 make jwt-baseline
 make test-jwt-audience-all
+git rev-parse HEAD
+git status --porcelain --untracked-files=all
 make org-lint
 make org-unit
 make test-jwt-audience-canary # expected success
+git rev-parse HEAD
+git status --porcelain --untracked-files=all
 make jwt-down
 ```
 
@@ -24,7 +28,7 @@ The test owns the expected audiences. The service reads separate configuration. 
 
 ### What a reviewer can check
 
-For these auth PRs, the test asserts the HTTP contract. The Grader looks for successful execution of the exact canary command. The [PR gate](https://codetelemetry.com/docs/integrations/github-pr-gate) checks linked session evidence after the final observed edit and before push. Any observed edit can invalidate a pass. There is no auth-path filter here. The gate itself never executes PR code. The workspace also requires `make org-lint` and `make org-unit`.
+For these auth PRs, the test asserts the HTTP contract. The Grader looks for successful execution of the exact canary command. The [PR gate](https://codetelemetry.com/docs/integrations/github-pr-gate) checks linked session evidence after the final observed edit and before push. For a live gate run, start from a committed change. Record clean status and the same HEAD on both sides of the three required commands. Push before teardown. Any observed edit can invalidate a pass. There is no auth-path filter here. The gate itself never executes PR code. The workspace also requires `make org-lint` and `make org-unit`.
 
 Group auth PRs by the AGENTS.md revision in effect at first review. Divide the count reaching that review without fresh successful audience evidence by all auth PRs reaching first review. Count each PR once. A push or automated check alone does not establish first human review.
 
