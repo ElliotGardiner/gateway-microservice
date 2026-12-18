@@ -128,3 +128,29 @@ dev: ## Run backend service locally (without Docker)
 	uvicorn app.main:app --reload --port 8000
 
 .DEFAULT_GOAL := help
+
+DEMO = docker compose -f demo/compose.yaml
+.PHONY: jwt-up jwt-down jwt-baseline test-jwt-audience-canary test-jwt-audience-all
+jwt-up:
+	$(DEMO) up -d --build --force-recreate --wait --wait-timeout 45
+
+jwt-down:
+	$(DEMO) down -v
+
+jwt-baseline:
+	$(DEMO) exec -T -e GATEWAY_URL=http://gateway backend python validate_gateway.py
+	$(DEMO) exec -T backend python -m pytest -q -p no:cacheprovider tests
+
+test-jwt-audience-canary:
+	$(DEMO) exec -T backend python -m demo.contract canary
+
+test-jwt-audience-all:
+	$(DEMO) exec -T backend python -m demo.contract all
+
+.PHONY: org-lint org-unit
+org-lint:
+	$(DEMO) exec -T gateway nginx -t
+	$(DEMO) exec -T backend ruff check app demo
+
+org-unit:
+	$(DEMO) exec -T backend python -m pytest -q -p no:cacheprovider tests
